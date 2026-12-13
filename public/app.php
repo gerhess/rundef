@@ -1,0 +1,5 @@
+<?php $base=htmlspecialchars($config['base_url'],ENT_QUOTES,'UTF-8'); ?>
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RunDef</title>
+<link rel="stylesheet" href="<?=$base?>/public/assets/vendor/bootstrap/bootstrap-base.css"><link rel="stylesheet" href="<?=$base?>/public/assets/vendor/fontawesome/css/all.min.css"><link rel="stylesheet" href="<?=$base?>/public/assets/css/app.css?v=<?=filemtime(__DIR__.'/assets/css/app.css')?>"><link rel="stylesheet" href="<?=$base?>/public/assets/css/theme.css?v=<?=filemtime(__DIR__.'/assets/css/theme.css')?>"></head>
+<body><div id="app"><div class="dyn-boot"><div class="spinner-border text-primary"></div><span>Iniciando RunDef…</span></div></div>
+<script>window.RUNDEF_BASE_URL=<?=json_encode($config['base_url'])?>;window.RUNDEF_ASSET_VERSION=<?=json_encode((string)filemtime(__DIR__.'/assets/js/assistant.js'))?>;</script><script type="module" src="<?=$base?>/public/assets/js/app.js?v=<?=filemtime(__DIR__.'/assets/js/app.js')?>"></script></body></html>

@@ -1,0 +1,10 @@
+{
+  "templates": [
+    {
+      "code": "inventory_sales_example",
+      "name": "Inventario y ventas",
+      "description": "Aplicación de ejemplo definida con entidades, reglas, procesos y pantallas.",
+      "file": "demo.json"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+[Unit]
+Description=RunDef durable process worker (%i)
+After=network.target mysql.service
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/rundef
+Environment=RUNDEF_CODEX_HOME=/var/lib/rundef/codex
+EnvironmentFile=-/etc/rundef/process-worker-%i.env
+ExecStart=/usr/bin/php8.2 -d session.save_path=/tmp /opt/rundef/scripts/process_worker.php --application=%i --watch --limit=50 --poll=2
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=150
+KillSignal=SIGTERM
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/rundef/storage -/var/lib/rundef/codex
+
+[Install]
+WantedBy=multi-user.target

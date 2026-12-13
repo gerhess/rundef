@@ -1,0 +1,23 @@
+CREATE TABLE IF NOT EXISTS application_improvements (
+  id CHAR(36) PRIMARY KEY,
+  application_id CHAR(36) NOT NULL,
+  environment VARCHAR(40) NOT NULL,
+  release_id CHAR(36) NOT NULL,
+  base_generation INT NOT NULL,
+  policy_reference VARCHAR(255) NOT NULL,
+  policy_digest CHAR(64) NOT NULL,
+  observation_key CHAR(64) NOT NULL,
+  status VARCHAR(24) NOT NULL,
+  evidence_json LONGTEXT NOT NULL,
+  evidence_digest CHAR(64) NOT NULL,
+  engine_digest CHAR(64) NOT NULL,
+  build_id CHAR(36) NULL,
+  created_by CHAR(36) NULL,
+  dismissed_by CHAR(36) NULL,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  UNIQUE KEY uq_improvement_observation(observation_key),
+  KEY idx_improvement_scope(application_id,environment,created_at),
+  CONSTRAINT fk_improvement_application FOREIGN KEY(application_id) REFERENCES applications(id) ON DELETE CASCADE,
+  CONSTRAINT fk_improvement_build FOREIGN KEY(build_id) REFERENCES application_builds(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

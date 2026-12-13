@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use RunDef in your work, please cite the repository."
+type: software
+title: "RunDef"
+version: "0.1.0"
+date-released: 2026-12-12
+license: "AGPL-3.0-only"
+authors:
+  - family-names: Hess
+    given-names: Gerardo
+repository-code: "https://github.com/gerhess/rundef"
+abstract: >-
+  RunDef is an application-development environment centered on executable
+  definitions and reusable runtime capabilities. Definition-Driven Computing
+  is the project's proposed conceptual model and remains subject to research
+  and evaluation.
+keywords:
+  - RunDef
+  - Definition-Driven Computing
+  - executable definitions
+  - application development

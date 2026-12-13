@@ -1,0 +1,23 @@
+[Unit]
+Description=RunDef local Piper speech synthesis
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/rundef
+ExecStart=/opt/rundef/storage/piper/venv/bin/python -m piper.http_server -m es_AR-daniela-high --data-dir /opt/rundef/storage/piper/voices --host 127.0.0.1 --port 5055
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+RestrictAddressFamilies=AF_INET AF_UNIX
+MemoryMax=768M
+
+[Install]
+WantedBy=multi-user.target

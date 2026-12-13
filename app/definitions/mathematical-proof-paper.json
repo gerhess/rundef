@@ -1,0 +1,77 @@
+{
+  "application": {"code": "math_paper", "name": "Demostraciones matemáticas"},
+  "definitions": [
+    {
+      "namespace": "math",
+      "code": "proof_model",
+      "type": "LLM_MODEL",
+      "name": "Codex — demostraciones de suma natural",
+      "description": "Propone una derivación estructurada; RunDef verifica cada reescritura antes de producir el paper.",
+      "status": "DRAFT",
+      "payload": {
+        "provider": "codex_cli",
+        "model": "default",
+        "budget_policy": "OBSERVED",
+        "instructions": "Proponé una demostración formal de suma en los naturales mediante los axiomas recursivos de Peano. No afirmes que una explicación textual fue verificada: el verificador comprobará cada fórmula y regla. Usá sólo ADD_SUCCESSOR, ADD_ZERO y NORMALIZE_NUMERAL. La expansión de numerales usa S(0)=1, S(S(0))=2 y sucesores anidados en general. Para 2+2=4, derivá 2+2 → S(2+1) → S(S(2+0)) → S(S(2)) → 4, con paths [], [0], [0,0] y [] respectivamente. Escribí una explicación breve por paso, sin cambiar la proposición.",
+        "max_input_tokens": 50000,
+        "max_output_tokens": 5000,
+        "context_window": 100000,
+        "timeout_seconds": 120,
+        "attempts": 1
+      }
+    },
+    {
+      "namespace": "math",
+      "code": "paper_2_plus_2",
+      "type": "PROCESS",
+      "name": "Demostrar y documentar 2 + 2 = 4",
+      "description": "Codex desarrolla la derivación; RunDef verifica las reglas de Peano y conserva el PDF sólo si cada paso es válido.",
+      "status": "DRAFT",
+      "payload": {
+        "execution_mode": "DURABLE",
+        "ai_budget": {"enforcement": "OBSERVED", "max_tokens": 60000, "max_cost_microusd": 0, "max_calls": 1},
+        "steps": [
+          {
+            "type": "LLM_CALL",
+            "model_profile": "math.proof_model",
+            "prompt": "Desarrollá y formalizá la demostración de 2 + 2 = 4 en aritmética de Peano. Devolvé la proposición y una secuencia de reescrituras con fórmula anterior, fórmula siguiente, regla, path y explicación. La derivación requerida usa las reglas recursivas de suma y debe terminar exactamente en 4.",
+            "output_schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["title", "proposition", "steps"],
+              "properties": {
+                "title": {"type": "string", "minLength": 1, "maxLength": 180},
+                "proposition": {
+                  "type": "object", "additionalProperties": false, "required": ["left", "right"],
+                  "properties": {"left": {"type": "string", "minLength": 1, "maxLength": 128}, "right": {"type": "string", "minLength": 1, "maxLength": 128}}
+                },
+                "steps": {
+                  "type": "array", "minItems": 1, "maxItems": 100,
+                  "items": {
+                    "type": "object", "additionalProperties": false,
+                    "required": ["from", "to", "rule", "path", "explanation"],
+                    "properties": {
+                      "from": {"type": "string", "minLength": 1, "maxLength": 2048},
+                      "to": {"type": "string", "minLength": 1, "maxLength": 2048},
+                      "rule": {"type": "string", "enum": ["ADD_SUCCESSOR", "ADD_ZERO", "NORMALIZE_NUMERAL"]},
+                      "path": {"type": "array", "maxItems": 16, "items": {"type": "integer", "minimum": 0, "maximum": 1}},
+                      "explanation": {"type": "string", "minLength": 1, "maxLength": 1200}
+                    }
+                  }
+                }
+              }
+            },
+            "result_variable": "proof"
+          },
+          {
+            "type": "MATH_PAPER",
+            "proof": {"type": "REFERENCE", "path": "variables.proof.output"},
+            "expected_proposition": {"left": "2+2", "right": "4"},
+            "result_variable": "paper"
+          },
+          {"type": "RETURN", "value": {"type": "VARIABLE", "name": "paper"}}
+        ]
+      }
+    }
+  ]
+}

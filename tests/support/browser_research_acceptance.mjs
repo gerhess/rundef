@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+const {chromium}=await import(pathToFileURL(process.env.RUNDEF_BROWSER_MODULE));
+const base=process.env.RUNDEF_RESEARCH_URL,dir=process.env.RUNDEF_RESEARCH_EVIDENCE,run=process.env.RUNDEF_RESEARCH_RUN;
+assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
+const browser=await chromium.launch({executablePath:process.env.RUNDEF_CHROMIUM,headless:true,args:['--no-sandbox']});
+const page=await browser.newPage({viewport:{width:1440,height:1000},locale:'es-AR'}),errors=[],external=[],checks=[];
+page.on('pageerror',e=>errors.push(e.message));page.on('dialog',dialog=>dialog.accept());
+await page.route('**/*',route=>{const url=new URL(route.request().url());if(url.origin===base||['data:','blob:'].includes(url.protocol))return route.continue();external.push(url.origin);return route.abort();});
+try{
+ console.log('browser: login');
+ await page.goto(base);await page.locator('input[name=username]').fill('admin');await page.locator('input[name=password]').fill(process.env.RUNDEF_ADMIN_PASSWORD);await page.locator('.dyn-login-card button').first().click();await page.locator('[data-app-id]').first().waitFor();
+ await page.evaluate(async id=>{const session=(await(await fetch('/api/auth/me')).json()).data;const r=await fetch('/api/applications/active',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':session.csrf},body:JSON.stringify({id})});if(!r.ok)throw new Error('Application selection failed');localStorage.setItem('rundef_active_application',id);},process.env.RUNDEF_RESEARCH_APP);
+ console.log('browser: review');
+ await page.goto(base+'/?research=1#runs');await page.locator('.runs-list button').filter({hasText:run}).click();await page.locator('.experiment-review').waitFor();
+ assert.ok((await page.locator('.experiment-review').innerText()).includes('def run'));
+ checks.push('Monitor presenta código y límites exactos antes de ejecutar');
+ await page.screenshot({path:dir+'/research-code-review.png',fullPage:true});
+ console.log('browser: approve');
+ await page.getByRole('button',{name:'Aprobar',exact:true}).click();
+ console.log('browser: wait result');
+ const result=await page.evaluate(async id=>{for(let i=0;i<200;i++){const d=(await(await fetch('/api/runs/'+id)).json()).data;if(['COMPLETED','FAILED','OUTCOME_UNKNOWN'].includes(d.status))return d;await new Promise(resolve=>setTimeout(resolve,200));}throw new Error('Research run deadline');},run);
+ assert.equal(result.status,'COMPLETED',JSON.stringify(result.error));assert.ok(Number.isInteger(result.result.n)&&result.result.n>=0&&result.result.n<=50);assert.equal(result.result.value,result.result.n*result.result.n+result.result.n+41);assert.ok(result.result.factor>1&&result.result.factor<result.result.value&&result.result.value%result.result.factor===0);assert.equal(result.result.verdict,'COUNTEREXAMPLE_VERIFIED');
+ const effect=result.effects.find(e=>e.request.kind==='experiment');assert.equal(effect.result.code_sha256,effect.request.code_sha256);assert.equal(effect.result.sandbox.network,false);assert.equal(effect.result.sandbox.seccomp,true);
+ checks.push(`Aprobación desde navegador ejecuta y conserva certificado n=${result.result.n}, ${result.result.value}=${result.result.factor}×${result.result.value/result.result.factor}`);
+ console.log('browser: evidence');
+ await page.goto(base+'/?research=2#view?code=research.screen');await page.locator('dyn-grid[entity="research.evidence"] tbody tr[data-id]').first().waitFor();
+ const text=await page.locator('dyn-grid[entity="research.evidence"]').innerText();assert.ok(text.includes(String(result.result.n))&&text.includes(String(result.result.factor)));
+ checks.push('Aplicación declarativa muestra resultados y procedencia');
+ await page.screenshot({path:dir+'/research-evidence.png',fullPage:true});assert.equal(errors.length,0,JSON.stringify(errors));assert.equal(external.length,0,JSON.stringify(external));
+ await fs.writeFile(dir+'/browser.json',JSON.stringify({passed:true,checks,page_errors:errors,external_requests:external},null,2));
+}catch(error){await fs.writeFile(dir+'/browser.json',JSON.stringify({passed:false,checks,error:error.message,page_errors:errors,external_requests:external},null,2));await page.screenshot({path:dir+'/research-failed.png',fullPage:true}).catch(()=>{});throw error;}finally{await browser.close();}

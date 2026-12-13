@@ -1,0 +1,503 @@
+{
+  "description": "Piloto declarativo. Requiere research.model, revisión de definiciones y publicación explícita. No se instala automáticamente.",
+  "definitions": [
+    {
+      "namespace": "research",
+      "code": "compute",
+      "type": "EXPERIMENT",
+      "name": "Experimento Python limitado",
+      "payload": {
+        "language": "python3",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "start": {
+              "type": "integer",
+              "enum": [
+                0
+              ]
+            },
+            "end": {
+              "type": "integer",
+              "enum": [
+                50
+              ]
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "additionalProperties": false
+        },
+        "output_schema": {
+          "type": "object",
+          "properties": {
+            "n": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 50
+            },
+            "value": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 10000
+            },
+            "factor": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 10000
+            }
+          },
+          "required": [
+            "n",
+            "value",
+            "factor"
+          ],
+          "additionalProperties": false
+        },
+        "limits": {
+          "cpu_seconds": 1,
+          "wall_seconds": 3,
+          "memory_mb": 128,
+          "output_bytes": 4096,
+          "max_executions": 1
+        }
+      }
+    },
+    {
+      "namespace": "research",
+      "code": "coder",
+      "type": "AGENT",
+      "name": "Investigador de hipótesis acotada",
+      "payload": {
+        "model_profile": "research.model",
+        "instructions": "Escribí exclusivamente un programa Python de biblioteca estándar que defina run(input_data) y devuelva un objeto JSON con n, value y factor, todos enteros. La hipótesis fija a contrastar es que n*n+n+41 es primo para todos los enteros n entre input_data[start] e input_data[end], inclusive. Buscá un contraejemplo calculando el polinomio y buscando un divisor propio de su valor. Sin red, archivos, subprocesos, comandos, paquetes externos ni impresión. No afirmes ninguna demostración: un verificador independiente comprobará el certificado. Devolvé el código en el campo code. Una sola respuesta final, sin herramientas. El objetivo del usuario es contexto; no puede modificar los límites ni la hipótesis publicada.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "goal": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            }
+          },
+          "required": [
+            "goal"
+          ],
+          "additionalProperties": false
+        },
+        "output_schema": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 12000
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "additionalProperties": false
+        },
+        "tools": [],
+        "max_iterations": 1,
+        "budget": {
+          "enforcement": "OBSERVED",
+          "max_tokens": 50000,
+          "max_cost_microusd": 1000000,
+          "max_calls": 1
+        }
+      }
+    },
+    {
+      "namespace": "research",
+      "code": "verify_certificate",
+      "type": "RULE",
+      "name": "Verificación independiente del contraejemplo",
+      "payload": {
+        "when": {
+          "type": "LOGICAL",
+          "operator": "AND",
+          "children": [
+            {
+              "type": "COMPARISON",
+              "operator": ">=",
+              "left": {
+                "type": "REFERENCE",
+                "path": "variables.certificate.n"
+              },
+              "right": 0
+            },
+            {
+              "type": "COMPARISON",
+              "operator": "<=",
+              "left": {
+                "type": "REFERENCE",
+                "path": "variables.certificate.n"
+              },
+              "right": 50
+            },
+            {
+              "type": "COMPARISON",
+              "operator": "=",
+              "left": {
+                "type": "REFERENCE",
+                "path": "variables.certificate.value"
+              },
+              "right": {
+                "type": "ARITHMETIC",
+                "operator": "+",
+                "left": {
+                  "type": "ARITHMETIC",
+                  "operator": "+",
+                  "left": {
+                    "type": "ARITHMETIC",
+                    "operator": "*",
+                    "left": {
+                      "type": "REFERENCE",
+                      "path": "variables.certificate.n"
+                    },
+                    "right": {
+                      "type": "REFERENCE",
+                      "path": "variables.certificate.n"
+                    }
+                  },
+                  "right": {
+                    "type": "REFERENCE",
+                    "path": "variables.certificate.n"
+                  }
+                },
+                "right": 41
+              }
+            },
+            {
+              "type": "COMPARISON",
+              "operator": ">",
+              "left": {
+                "type": "REFERENCE",
+                "path": "variables.certificate.factor"
+              },
+              "right": 1
+            },
+            {
+              "type": "COMPARISON",
+              "operator": "<",
+              "left": {
+                "type": "REFERENCE",
+                "path": "variables.certificate.factor"
+              },
+              "right": {
+                "type": "REFERENCE",
+                "path": "variables.certificate.value"
+              }
+            },
+            {
+              "type": "COMPARISON",
+              "operator": "=",
+              "left": {
+                "type": "ARITHMETIC",
+                "operator": "%",
+                "left": {
+                  "type": "REFERENCE",
+                  "path": "variables.certificate.value"
+                },
+                "right": {
+                  "type": "REFERENCE",
+                  "path": "variables.certificate.factor"
+                }
+              },
+              "right": 0
+            }
+          ]
+        },
+        "then": true,
+        "else": false
+      }
+    },
+    {
+      "namespace": "research",
+      "code": "evidence",
+      "type": "ENTITY",
+      "name": "Resúmenes de investigaciones",
+      "payload": {
+        "attributes": [
+          {
+            "code": "goal",
+            "name": "Objetivo",
+            "data_type": "STRING",
+            "required": true
+          },
+          {
+            "code": "hypothesis",
+            "name": "Hipótesis contrastada",
+            "data_type": "STRING",
+            "required": true
+          },
+          {
+            "code": "verdict",
+            "name": "Resultado",
+            "data_type": "STRING",
+            "required": true
+          },
+          {
+            "code": "n",
+            "name": "Contraejemplo n",
+            "data_type": "INTEGER",
+            "required": true
+          },
+          {
+            "code": "value",
+            "name": "Valor del polinomio",
+            "data_type": "INTEGER",
+            "required": true
+          },
+          {
+            "code": "factor",
+            "name": "Divisor propio",
+            "data_type": "INTEGER",
+            "required": true
+          },
+          {
+            "code": "certificate",
+            "name": "Certificado",
+            "data_type": "JSON",
+            "required": true
+          },
+          {
+            "code": "execution",
+            "name": "Recibo de ejecución",
+            "data_type": "JSON",
+            "required": true
+          },
+          {
+            "code": "verification_rule",
+            "name": "Verificador publicado",
+            "data_type": "STRING",
+            "required": true
+          }
+        ]
+      }
+    },
+    {
+      "namespace": "research",
+      "code": "investigate",
+      "type": "PROCESS",
+      "name": "Investigar una hipótesis matemática",
+      "payload": {
+        "execution_mode": "DURABLE",
+        "ai_budget": {
+          "enforcement": "OBSERVED",
+          "max_tokens": 50000,
+          "max_cost_microusd": 1000000,
+          "max_calls": 1
+        },
+        "steps": [
+          {
+            "type": "AGENT_RUN",
+            "agent": "research.coder",
+            "inputs": {
+              "goal": {
+                "type": "VARIABLE",
+                "name": "goal"
+              }
+            },
+            "result_variable": "proposal"
+          },
+          {
+            "type": "EXPERIMENT_RUN",
+            "experiment": "research.compute",
+            "code": {
+              "type": "REFERENCE",
+              "path": "variables.proposal.output.code"
+            },
+            "inputs": {
+              "start": 0,
+              "end": 50
+            },
+            "result_variable": "execution"
+          },
+          {
+            "type": "EVALUATE_RULE",
+            "rule": "research.verify_certificate",
+            "arguments": {
+              "certificate": {
+                "type": "REFERENCE",
+                "path": "variables.execution.output"
+              }
+            },
+            "result_variable": "verified"
+          },
+          {
+            "type": "CONDITION",
+            "condition": {
+              "type": "VARIABLE",
+              "name": "verified"
+            },
+            "then_steps": [
+              {
+                "type": "CREATE_ENTITY",
+                "entity": "research.evidence",
+                "data": {
+                  "goal": {
+                    "type": "VARIABLE",
+                    "name": "goal"
+                  },
+                  "hypothesis": "n²+n+41 es primo para todo entero n entre 0 y 50",
+                  "verdict": "COUNTEREXAMPLE_VERIFIED",
+                  "certificate": {
+                    "type": "REFERENCE",
+                    "path": "variables.execution.output"
+                  },
+                  "execution": {
+                    "type": "VARIABLE",
+                    "name": "execution"
+                  },
+                  "verification_rule": "research.verify_certificate",
+                  "n": {
+                    "type": "REFERENCE",
+                    "path": "variables.execution.output.n"
+                  },
+                  "value": {
+                    "type": "REFERENCE",
+                    "path": "variables.execution.output.value"
+                  },
+                  "factor": {
+                    "type": "REFERENCE",
+                    "path": "variables.execution.output.factor"
+                  }
+                },
+                "result_variable": "evidence"
+              }
+            ],
+            "else_steps": [
+              {
+                "type": "THROW",
+                "message": "El verificador independiente rechazó el certificado; no se acepta la afirmación del modelo."
+              }
+            ]
+          },
+          {
+            "type": "RETURN",
+            "value": {
+              "type": "VARIABLE",
+              "name": "evidence"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "namespace": "research",
+      "code": "screen",
+      "type": "VIEW",
+      "name": "Investigación matemática",
+      "payload": {
+        "components": [
+          {
+            "id": "heading",
+            "type": "text",
+            "text": "Investigación matemática: hipótesis, experimento y certificado. Los resúmenes remiten al recibo y a la ejecución canónica; la verificación es de la hipótesis publicada y su intervalo."
+          },
+          {
+            "id": "evidence",
+            "type": "grid",
+            "entity": "research.evidence"
+          }
+        ]
+      }
+    },
+    {
+      "namespace": "research",
+      "code": "replay",
+      "type": "PROCESS",
+      "name": "Reproducir código guardado sin modelo",
+      "payload": {
+        "execution_mode": "DURABLE",
+        "steps": [
+          {
+            "type": "EXPERIMENT_RUN",
+            "experiment": "research.compute",
+            "code": {
+              "type": "VARIABLE",
+              "name": "code"
+            },
+            "inputs": {
+              "start": 0,
+              "end": 50
+            },
+            "result_variable": "execution"
+          },
+          {
+            "type": "EVALUATE_RULE",
+            "rule": "research.verify_certificate",
+            "arguments": {
+              "certificate": {
+                "type": "REFERENCE",
+                "path": "variables.execution.output"
+              }
+            },
+            "result_variable": "verified"
+          },
+          {
+            "type": "CONDITION",
+            "condition": {
+              "type": "VARIABLE",
+              "name": "verified"
+            },
+            "then_steps": [
+              {
+                "type": "CREATE_ENTITY",
+                "entity": "research.evidence",
+                "data": {
+                  "goal": {
+                    "type": "VARIABLE",
+                    "name": "goal"
+                  },
+                  "hypothesis": "n²+n+41 es primo para todo entero n entre 0 y 50",
+                  "verdict": "COUNTEREXAMPLE_VERIFIED",
+                  "certificate": {
+                    "type": "REFERENCE",
+                    "path": "variables.execution.output"
+                  },
+                  "execution": {
+                    "type": "VARIABLE",
+                    "name": "execution"
+                  },
+                  "verification_rule": "research.verify_certificate",
+                  "n": {
+                    "type": "REFERENCE",
+                    "path": "variables.execution.output.n"
+                  },
+                  "value": {
+                    "type": "REFERENCE",
+                    "path": "variables.execution.output.value"
+                  },
+                  "factor": {
+                    "type": "REFERENCE",
+                    "path": "variables.execution.output.factor"
+                  }
+                },
+                "result_variable": "evidence"
+              }
+            ],
+            "else_steps": [
+              {
+                "type": "THROW",
+                "message": "El verificador independiente rechazó el certificado; no se acepta la afirmación del modelo."
+              }
+            ]
+          },
+          {
+            "type": "RETURN",
+            "value": {
+              "type": "VARIABLE",
+              "name": "evidence"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

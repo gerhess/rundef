@@ -1,0 +1,79 @@
+{
+  "application": {"code":"demo","name":"Inventario y ventas"},
+  "definitions": [
+    {"namespace":"demo","code":"cliente","type":"ENTITY","name":"Cliente","status":"PUBLISHED","payload":{"attributes":[
+      {"code":"nombre","name":"Nombre","data_type":"String","required":true,"searchable":true},
+      {"code":"activo","name":"Activo","data_type":"Boolean","required":true,"default":true},
+      {"code":"limite_credito","name":"Límite de crédito","data_type":"Money","required":true,"default":0},
+      {"code":"deuda_actual","name":"Deuda actual","data_type":"Money","required":true,"default":0},
+      {"code":"pedidos_pendientes","name":"Pedidos pendientes","data_type":"Money","required":true,"default":0}
+    ]}},
+    {"namespace":"demo","code":"producto","type":"ENTITY","name":"Producto","status":"PUBLISHED","payload":{"attributes":[
+      {"code":"descripcion","name":"Descripción","data_type":"String","required":true,"searchable":true},
+      {"code":"precio","name":"Precio","data_type":"Money","required":true,"default":0},
+      {"code":"stock","name":"Stock","data_type":"Decimal","required":true,"default":0}
+    ]}},
+    {"namespace":"demo","code":"pedido","type":"ENTITY","name":"Pedido","status":"PUBLISHED","payload":{"attributes":[
+      {"code":"cliente","name":"Cliente","data_type":"EntityReference","required":true,"entity":"demo.cliente"},
+      {"code":"items","name":"Ítems","data_type":"Collection","required":true,"default":[]},
+      {"code":"total","name":"Total","data_type":"Money","required":true,"default":0},
+      {"code":"estado","name":"Estado","data_type":"Enum","required":true,"default":"BORRADOR","options":["BORRADOR","APROBADO","RECHAZADO"]},
+      {"code":"fecha","name":"Fecha","data_type":"Date","required":true}
+    ],"relations":[{"code":"cliente","type":"N:1","target":"demo.cliente"}]}},
+    {"namespace":"demo","code":"credito_disponible","type":"FUNCTION","name":"Crédito disponible","status":"PUBLISHED","payload":{"inputs":{"cliente":"Object"},"output":"Decimal","pure":true,"deterministic":true,"cacheable":true,"expression":{"type":"ARITHMETIC","operator":"-","left":{"type":"ARITHMETIC","operator":"-","left":{"type":"REFERENCE","path":"variables.cliente.limite_credito"},"right":{"type":"REFERENCE","path":"variables.cliente.deuda_actual"}},"right":{"type":"REFERENCE","path":"variables.cliente.pedidos_pendientes"}}}},
+    {"namespace":"demo","code":"puede_aprobar_pedido","type":"RULE","name":"Puede aprobar pedido","status":"PUBLISHED","payload":{"when":{"type":"LOGICAL","operator":"AND","children":[
+      {"type":"COMPARISON","operator":"=","left":{"type":"REFERENCE","path":"variables.cliente.activo"},"right":{"type":"CONSTANT","value":true}},
+      {"type":"COMPARISON","operator":">=","left":{"type":"FUNCTION_CALL","function":"demo.credito_disponible","arguments":{"cliente":{"type":"REFERENCE","path":"variables.cliente"}}},"right":{"type":"REFERENCE","path":"variables.pedido.total"}},
+      {"type":"COMPARISON","operator":"=","left":{"type":"REFERENCE","path":"variables.tiene_stock"},"right":{"type":"CONSTANT","value":true}}
+    ]},"then":{"type":"CONSTANT","value":"APROBADO"},"else":{"type":"CONSTANT","value":"RECHAZADO"}}},
+    {"namespace":"demo","code":"autorizacion_avanzada_pedidos","type":"RULE","name":"Autorización avanzada de pedidos","description":"Evalúa condiciones comerciales anidadas para autorizar o rechazar pedidos.","status":"PUBLISHED","payload":{"inputs":{"cliente":"Object","pedido":"Object","tiene_stock":"Boolean","pedido_pagado":"Boolean","cliente_bloqueado":"Boolean","cliente_preferencial":"Boolean","antiguedad_meses":"Integer"},"output":"Boolean","when":{"type":"LOGICAL","operator":"AND","children":[
+      {"type":"COMPARISON","operator":"=","left":{"type":"REFERENCE","path":"variables.cliente.activo"},"right":{"type":"CONSTANT","value":true}},
+      {"type":"LOGICAL","operator":"OR","children":[
+        {"type":"COMPARISON","operator":">=","left":{"type":"FUNCTION_CALL","function":"demo.credito_disponible","arguments":{"cliente":{"type":"REFERENCE","path":"variables.cliente"}}},"right":{"type":"REFERENCE","path":"variables.pedido.total"}},
+        {"type":"COMPARISON","operator":"=","left":{"type":"REFERENCE","path":"variables.pedido_pagado"},"right":{"type":"CONSTANT","value":true}}
+      ]},
+      {"type":"COMPARISON","operator":"=","left":{"type":"REFERENCE","path":"variables.tiene_stock"},"right":{"type":"CONSTANT","value":true}},
+      {"type":"LOGICAL","operator":"NOT","children":[{"type":"COMPARISON","operator":"=","left":{"type":"REFERENCE","path":"variables.cliente_bloqueado"},"right":{"type":"CONSTANT","value":true}}]},
+      {"type":"LOGICAL","operator":"OR","children":[
+        {"type":"COMPARISON","operator":"<=","left":{"type":"REFERENCE","path":"variables.pedido.total"},"right":{"type":"CONSTANT","value":500000}},
+        {"type":"LOGICAL","operator":"AND","children":[
+          {"type":"COMPARISON","operator":"=","left":{"type":"REFERENCE","path":"variables.cliente_preferencial"},"right":{"type":"CONSTANT","value":true}},
+          {"type":"COMPARISON","operator":">=","left":{"type":"REFERENCE","path":"variables.antiguedad_meses"},"right":{"type":"CONSTANT","value":12}}
+        ]}
+      ]}
+    ]},"then":{"type":"CONSTANT","value":true},"else":{"type":"CONSTANT","value":false}}},
+    {"namespace":"demo","code":"pedidos_por_estado","type":"QUERY","name":"Pedidos por estado","status":"PUBLISHED","payload":{"source":"demo.pedido","group_by":["estado"],"measures":[{"operator":"COUNT","as":"cantidad"},{"operator":"SUM","field":"total","as":"total"}],"limit":100}},
+    {"namespace":"demo","code":"aprobar_pedido","type":"PROCESS","name":"Aprobar pedido","status":"PUBLISHED","payload":{"inputs":{"cliente":"Object","pedido":"Object","tiene_stock":"Boolean"},"steps":[
+      {"code":"evaluar","type":"EVALUATE_RULE","rule":"demo.puede_aprobar_pedido","arguments":{"cliente":{"type":"REFERENCE","path":"variables.cliente"},"pedido":{"type":"REFERENCE","path":"variables.pedido"},"tiene_stock":{"type":"REFERENCE","path":"variables.tiene_stock"}},"result_variable":"decision"},
+      {"code":"resultado","type":"RETURN","value":{"type":"REFERENCE","path":"variables.decision"}}
+    ]}},
+    {"namespace":"demo","code":"pedidos_estado","type":"METRIC","name":"Pedidos por estado","status":"PUBLISHED","payload":{"query":"demo.pedidos_por_estado","value":"cantidad","dimension":"estado"}},
+    {"namespace":"demo","code":"pedidos_estado_chart","type":"VISUALIZATION","name":"Distribución de pedidos","status":"PUBLISHED","payload":{"metric":"demo.pedidos_estado","type":"BAR","label_field":"estado","value_field":"cantidad"}},
+    {"namespace":"demo","code":"clientes","type":"VIEW","name":"Clientes","status":"PUBLISHED","payload":{"title":"Clientes","components":[{"id":"clientes_grid","type":"grid","entity":"demo.cliente","columns":["nombre","activo","limite_credito","deuda_actual"],"actions":["create","edit","delete"]}]}},
+    {"namespace":"demo","code":"productos","type":"VIEW","name":"Productos","status":"PUBLISHED","payload":{"title":"Productos","components":[{"id":"productos_grid","type":"grid","entity":"demo.producto","columns":["descripcion","precio","stock"],"actions":["create","edit","delete"]}]}},
+    {"namespace":"demo","code":"pedidos","type":"VIEW","name":"Pedidos","status":"PUBLISHED","payload":{"title":"Pedidos","components":[{"id":"pedidos_grid","type":"grid","entity":"demo.pedido","columns":["fecha","cliente","total","estado"],"actions":["create","edit","delete"]}]}},
+    {"namespace":"demo","code":"dashboard","type":"VIEW","name":"Dashboard","status":"PUBLISHED","payload":{"title":"Dashboard","components":[{"id":"pedidos_chart","type":"chart","visualization":"demo.pedidos_estado_chart"},{"id":"pedidos_kpi","type":"kpi","query":"demo.pedidos_por_estado","label":"Estados con pedidos"}]}},
+    {"namespace":"core","code":"default","type":"THEME","name":"Tema base","status":"PUBLISHED","payload":{"tokens":{"color.primary":"#3157a4","color.secondary":"#5f6b7a","color.surface":"#ffffff","color.background":"#f4f6fa","color.danger":"#c93c4a","font.family":"Inter, system-ui, sans-serif","border.radius":"0.6rem","density":"compact"}}}
+  ],
+  "records": {
+    "es": [
+    {"key":"cliente_norte","entity":"demo.cliente","values":{"nombre":"Almacén Norte","activo":true,"limite_credito":500000,"deuda_actual":85000,"pedidos_pendientes":42000}},
+    {"key":"cliente_sur","entity":"demo.cliente","values":{"nombre":"Distribuidora Sur","activo":true,"limite_credito":250000,"deuda_actual":210000,"pedidos_pendientes":15000}},
+    {"key":"cafe","entity":"demo.producto","values":{"descripcion":"Café premium 1 kg","precio":12800,"stock":24}},
+    {"key":"te","entity":"demo.producto","values":{"descripcion":"Té en hebras 500 g","precio":7400,"stock":8}},
+    {"key":"chocolate","entity":"demo.producto","values":{"descripcion":"Chocolate cobertura","precio":9100,"stock":0}},
+    {"entity":"demo.pedido","values":{"cliente":{"$ref":"cliente_norte"},"items":[{"producto":{"$ref":"cafe"},"cantidad":2,"precio":12800},{"producto":{"$ref":"te"},"cantidad":1,"precio":7400}],"total":33000,"estado":"APROBADO","fecha":"2025-01-02"}},
+    {"entity":"demo.pedido","values":{"cliente":{"$ref":"cliente_sur"},"items":[{"producto":{"$ref":"te"},"cantidad":3,"precio":7400}],"total":22200,"estado":"BORRADOR","fecha":"2025-01-01"}}
+    ],
+    "en": [
+      {"key":"customer_north","entity":"demo.cliente","values":{"nombre":"North Warehouse","activo":true,"limite_credito":500000,"deuda_actual":85000,"pedidos_pendientes":42000}},
+      {"key":"customer_south","entity":"demo.cliente","values":{"nombre":"South Distributor","activo":true,"limite_credito":250000,"deuda_actual":210000,"pedidos_pendientes":15000}},
+      {"key":"coffee","entity":"demo.producto","values":{"descripcion":"Premium coffee 1 kg","precio":12800,"stock":24}},
+      {"key":"tea","entity":"demo.producto","values":{"descripcion":"Loose leaf tea 500 g","precio":7400,"stock":8}},
+      {"key":"chocolate","entity":"demo.producto","values":{"descripcion":"Couverture chocolate","precio":9100,"stock":0}},
+      {"entity":"demo.pedido","values":{"cliente":{"$ref":"customer_north"},"items":[{"producto":{"$ref":"coffee"},"cantidad":2,"precio":12800},{"producto":{"$ref":"tea"},"cantidad":1,"precio":7400}],"total":33000,"estado":"APROBADO","fecha":"2025-01-02"}},
+      {"entity":"demo.pedido","values":{"cliente":{"$ref":"customer_south"},"items":[{"producto":{"$ref":"tea"},"cantidad":3,"precio":7400}],"total":22200,"estado":"BORRADOR","fecha":"2025-01-01"}}
+    ]
+  }
+}
+

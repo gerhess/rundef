@@ -1,0 +1,18 @@
+Options -Indexes
+DirectoryIndex index.php
+Options +FollowSymLinks
+# Configure the PHP handler in your web-server virtual host for the PHP version you deploy.
+<FilesMatch "\.php$">
+    SetHandler "proxy:unix:/run/php/php8.2-fpm.sock|fcgi://localhost/"
+</FilesMatch>
+
+RewriteEngine On
+# Test harnesses and deployment templates are host-only resources.
+RewriteRule ^(?:tests|deploy)(?:/|$) - [F,L,NC]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(.*)$ index.php [QSA,L]
+
+<FilesMatch "^(\.env|local\.php|.*\.local\.php|.*\.sql|.*\.md)$">
+    Require all denied
+</FilesMatch>

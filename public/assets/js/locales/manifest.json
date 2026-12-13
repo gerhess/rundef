@@ -1,0 +1,6 @@
+{
+  "default": "es",
+  "languages": [
+    {"code": "en", "name": "English"}
+  ]
+}

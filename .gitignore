@@ -1,0 +1,13 @@
+/config/local.php
+/config/vault.local.php
+/storage/cache/*
+/storage/logs/*
+!/storage/cache/.gitkeep
+!/storage/logs/.gitkeep
+/storage/piper/
+
+# Archivos temporales y respaldos locales
+*.tmp
+*.orig
+*.swp
+.DS_Store

@@ -1,0 +1,40 @@
+CREATE TABLE IF NOT EXISTS ai_execution_budgets (
+  id CHAR(36) PRIMARY KEY,
+  instance_id CHAR(36) NOT NULL,
+  parent_id CHAR(36) NULL,
+  enforcement VARCHAR(12) NOT NULL DEFAULT 'STRICT',
+  max_tokens BIGINT NOT NULL,
+  max_cost_microusd BIGINT NOT NULL,
+  max_calls INT NOT NULL,
+  reserved_tokens BIGINT NOT NULL DEFAULT 0,
+  reserved_cost_microusd BIGINT NOT NULL DEFAULT 0,
+  calls_used INT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL,
+  KEY idx_ai_budget_instance(instance_id),
+  CONSTRAINT fk_ai_budget_instance FOREIGN KEY(instance_id) REFERENCES process_instances(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_inference_calls (
+  id CHAR(36) PRIMARY KEY,
+  instance_id CHAR(36) NOT NULL,
+  effect_id CHAR(36) NOT NULL,
+  budget_id CHAR(36) NOT NULL,
+  provider VARCHAR(60) NOT NULL,
+  model_reference VARCHAR(255) NOT NULL,
+  model_name VARCHAR(180) NOT NULL,
+  status VARCHAR(24) NOT NULL,
+  reserved_tokens BIGINT NOT NULL,
+  reserved_cost_microusd BIGINT NOT NULL,
+  charged_tokens BIGINT NOT NULL,
+  charged_cost_microusd BIGINT NOT NULL,
+  tariff_json LONGTEXT NOT NULL,
+  cost_status VARCHAR(24) NOT NULL DEFAULT 'TARIFF_ESTIMATE',
+  usage_json LONGTEXT NULL,
+  provider_request_id VARCHAR(255) NULL,
+  error_code VARCHAR(60) NULL,
+  created_at DATETIME NOT NULL,
+  finished_at DATETIME NULL,
+  KEY idx_inference_instance(instance_id,created_at),
+  CONSTRAINT fk_inference_instance FOREIGN KEY(instance_id) REFERENCES process_instances(id) ON DELETE CASCADE,
+  CONSTRAINT fk_inference_effect FOREIGN KEY(effect_id) REFERENCES process_run_effects(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

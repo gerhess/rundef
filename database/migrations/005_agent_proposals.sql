@@ -1,0 +1,22 @@
+CREATE TABLE IF NOT EXISTS agent_definition_proposals (
+  id CHAR(36) PRIMARY KEY,
+  application_id CHAR(36) NOT NULL,
+  application_code VARCHAR(100) NOT NULL,
+  operation VARCHAR(32) NOT NULL,
+  target_reference VARCHAR(241) NOT NULL,
+  base_digest CHAR(64) NULL,
+  definition_json LONGTEXT NOT NULL,
+  validation_json LONGTEXT NOT NULL,
+  status VARCHAR(32) NOT NULL DEFAULT 'PENDING',
+  agent_identity VARCHAR(160) NOT NULL,
+  reviewed_by CHAR(36) NULL,
+  reviewed_by_name VARCHAR(180) NULL,
+  review_note VARCHAR(1000) NULL,
+  applied_definition_id CHAR(36) NULL,
+  created_at DATETIME NOT NULL,
+  reviewed_at DATETIME NULL,
+  KEY idx_agent_proposals_status (status, created_at),
+  KEY idx_agent_proposals_application (application_id, created_at),
+  CONSTRAINT fk_agent_proposal_application FOREIGN KEY (application_id) REFERENCES applications(id) ON DELETE CASCADE,
+  CONSTRAINT fk_agent_proposal_definition FOREIGN KEY (applied_definition_id) REFERENCES definitions(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

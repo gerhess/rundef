@@ -1,0 +1,82 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/support/tenant_fixture.php';
+if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
+use RunDef\AI\Build\BundlePolicy;
+use RunDef\Knowledge\DefinitionRepository;
+use RunDef\Runtime\RuntimeFactory;
+use RunDef\Runtime\ExecutionContext;
+use RunDef\Runtime\Durable\ProcessRunner;
+use RunDef\Support\Uuid;
+require __DIR__.'/support/InferenceFixture.php';
+require __DIR__.'/support/HttpTestServer.php';
+$c=require dirname(__DIR__).'/bootstrap.php';$db=$c->get('db');
+if($db->fetchOne('SELECT DATABASE() AS name')['name']!==getenv('VALIDATION_DATABASE'))throw new RuntimeException('Usar runner aislado.');
+$apps=$c->get('applications');$app=$apps->create('improve_'.bin2hex(random_bytes(5)),'Mejora continua');$other=$apps->create('improve_other_'.bin2hex(random_bytes(5)),'Other');$repo=new DefinitionRepository($db,$app['id']);$fixture=new InferenceFixture();$server=null;$userId=null;
+$config=$c->get('config');$config['ai_runtime']['endpoints']['openai']=$fixture->url.'/openai';$factory=new RuntimeFactory($db,$c->get('releases'),$config);$service=$factory->build($app['id'])['improvements'];$releases=$c->get('releases');$runner=new ProcessRunner($db,$factory,$app['id'],'testing');$system=ExecutionContext::system(['application_id'=>$app['id']]);$actor=$db->fetchOne("SELECT id FROM users WHERE username='admin'");$human=new ExecutionContext(['application_id'=>$app['id'],'tenant'=>$app['tenant_id'],'environment'=>'testing','user'=>$actor]);
+$assert=static function(bool $v,string $why='Aserción fallida'):void{if(!$v)throw new RuntimeException($why);};
+$reject=static function(callable $f)use($assert):void{$failed=false;try{$f();}catch(RuntimeException $e){$failed=true;}$assert($failed,'Se esperaba rechazo.');};
+$variable=static fn($name)=>['type'=>'VARIABLE','name'=>$name];
+$rule=['namespace'=>'quality','code'=>'positive','type'=>'RULE','name'=>'Importe positivo','payload'=>['when'=>['type'=>'COMPARISON','operator'=>'>','left'=>$variable('amount'),'right'=>0],'then'=>false,'else'=>false]];
+$suite=[];foreach([[10,true],[0,false],[-1,false]]as[$amount,$expected])$suite[]=['name'=>'Importe '.$amount,'steps'=>[['type'=>'EVALUATE_RULE','rule'=>'quality.positive','arguments'=>['amount'=>$amount],'result_variable'=>'ok']],'assertions'=>[['actual'=>$variable('ok'),'operator'=>'EQ','expected'=>$expected]]];
+$test=['namespace'=>'quality','code'=>'watch','type'=>'TEST','name'=>'Regresión de importes','payload'=>['suite'=>$suite,'improvement'=>['enabled'=>true,'goal'=>'Corregir quality.positive para aceptar solamente importes estrictamente positivos. Conservar todos los controles y pruebas.','model_profile'=>'quality.model','process'=>'quality.build','max_attempts'=>2]]];
+$drain=static function()use($runner){for($i=0;$i<100&&$runner->tick()!==null;$i++){}};
+$publish=static function()use($releases,$app,$actor){$b=$releases->binding($app['id'],'testing');$r=$releases->prepare($app['id'],'testing','Quality base',$actor);$releases->activate($app['id'],'testing',$r['id'],$r['digest'],$b['generation'],$actor);return$r;};
+try{
+ $factory->build($app['id'])['secrets']->put('quality_key','fixture-quality-key','LLM_OPENAI');
+ $repo->save(['namespace'=>'quality','code'=>'model','type'=>'LLM_MODEL','name'=>'Quality model','payload'=>['provider'=>'openai','model'=>'fixture','secret_ref'=>'secret:quality_key','max_input_tokens'=>10000,'max_output_tokens'=>4096,'context_window'=>20000,'timeout_seconds'=>5,'attempts'=>1,'tariff'=>['version'=>'fixture','currency'=>'USD','input_microusd_per_token'=>1,'output_microusd_per_token'=>1]]]);
+ $repo->save(['namespace'=>'quality','code'=>'build','type'=>'PROCESS','name'=>'Constructor de mejoras','payload'=>['execution_mode'=>'DURABLE','ai_budget'=>['max_tokens'=>100000,'max_cost_microusd'=>1000000,'max_calls'=>3],'steps'=>[['type'=>'APPLICATION_BUILD','result_variable'=>'build'],['type'=>'RETURN','value'=>$variable('build')]]]]);
+ $repo->save(['namespace'=>'quality','code'=>'failure','type'=>'PROCESS','name'=>'Failure signal','payload'=>['execution_mode'=>'DURABLE','steps'=>[['type'=>'THROW','message'=>'never-copy-this-private-error']]]]);
+ $uiRule=$rule;$uiRule['code']='ui_regression';$repo->save($uiRule);
+ $uiPolicy=$test;$uiPolicy['code']='ui';$uiPolicy['payload']['suite'][0]['steps'][0]['rule']='quality.ui_regression';$repo->save($uiPolicy);
+ $repo->save($rule);$repo->save($test);$stale=$test;$stale['code']='stale';$repo->save($stale);
+ $healthy=$test;$healthy['code']='healthy';$healthy['payload']['suite']=[['name'=>'Healthy','steps'=>[],'assertions'=>[['actual'=>true,'operator'=>'TRUE']]]];$repo->save($healthy);
+ $disabled=$test;$disabled['code']='disabled';$disabled['payload']['improvement']['enabled']=false;$repo->save($disabled);
+ $bad=$test;$bad['payload']['improvement']['extra']='not permitted';$assert(!(new RunDef\Knowledge\Compiler($repo,$db))->validate($bad)['valid']);
+ $base=$publish();$assert(count($service->policies($human))===5);
+ $observation=$service->scan('quality.watch',$human);$assert($observation['status']==='OPEN'&&!$observation['evidence']['passed']);
+ $same=$service->scan('quality.watch',$human);$assert($same['id']===$observation['id']&&count($fixture->state()['calls'])===0);
+ $staleObservation=$service->scan('quality.stale',$human);
+ $well=$service->scan('quality.healthy',$human);$assert($well['status']==='HEALTHY');$reject(fn()=>$service->propose($well['id'],$well['evidence_digest'],$human));$reject(fn()=>$service->scan('quality.disabled',$human));
+ $reject(fn()=>$factory->build($other['id'])['improvements']->detail($observation['id'],ExecutionContext::system()));
+ $prod=$config;$prod['environment']='production';$reject(fn()=>(new RuntimeFactory($db,$releases,$prod))->build($app['id'])['improvements']->detail($observation['id'],ExecutionContext::system()));
+ echo "[OK] Regresión detectada sin LLM ni cambios activos; deduplicación, políticas desactivadas, aplicación y ambiente\n";
+ $userId=Uuid::v4();$db->execute('INSERT INTO users(id,username,display_name,password_hash,active,created_at) VALUES(:id,:name,:label,:password,1,NOW())',['id'=>$userId,'name'=>'quality_reader_'.bin2hex(random_bytes(5)),'label'=>'Reader','password'=>password_hash(bin2hex(random_bytes(16)),PASSWORD_DEFAULT)]);
+    grantTestTenantMembership($db,$userId,$app['tenant_id']);
+ $fake=new ExecutionContext(['application_id'=>$app['id'],'tenant'=>$app['tenant_id'],'environment'=>'testing','user'=>['id'=>$userId],'roles'=>['ADMIN'],'permissions'=>['applications.improvements.observe']]);
+ $reject(fn()=>$service->scan('quality.watch',$fake));$reject(fn()=>$service->detail($observation['id'],$fake));
+ $failed=$runner->start('quality.failure',['private'=>'never-copy-this-private-input'],$system);$drain();$signals=$service->signals($human);$assert(count($signals)===1&&$signals[0]['id']===$failed&&!str_contains(json_encode($signals),'never-copy'));
+ $reject(fn()=>$service->propose($observation['id'],'tampered',$human));
+ $before=$repo->require('quality.positive');$draft=$before;$draft['name']='Unreviewed draft';$repo->save($draft);$reject(fn()=>$service->propose($observation['id'],$observation['evidence_digest'],$human));$repo->save($before);
+ $linked=$service->propose($observation['id'],$observation['evidence_digest'],$system);$again=$service->propose($observation['id'],$observation['evidence_digest'],$system);$assert($linked['build_id']===$again['build_id']);
+ $builder=$factory->build($app['id'])['builds'];$drain();$build=$builder->detail($linked['build_id'],$system);$assert($build['status']==='PLAN_REVIEW'&&count($fixture->state()['calls'])===0);
+ echo "[OK] Señales sin inputs/errores; roles falsos y borradores bloqueados; propuesta única espera criterios sin consumir LLM\n";
+ $patch=static function(bool $fixed)use($rule):array{$d=$rule;$d['description']='Fixture correction';$d['payload']['then']=$fixed;$d['payload_json']=json_encode($d['payload']);unset($d['payload']);return[$d];};
+ $fixture->plan([['output'=>['definitions'=>$patch(false),'notes'=>'Defecto permanece.','missing_capabilities'=>[]]],['output'=>['definitions'=>$patch(true),'notes'=>'Regla corregida.','missing_capabilities'=>[]]]]);
+ $builder->reviewPlan($linked['build_id'],['expected_revision'=>$build['run']['revision'],'digest'=>$build['run']['waiting']['digest'],'plan_digest'=>$build['plan_digest'],'approved'=>true],$human);$drain();
+ $build=$builder->detail($linked['build_id'],$system);$assert($build['status']==='CANDIDATE_REVIEW',json_encode($build));$assert(count($build['attempts'])===2&&!$build['attempts'][0]['evidence']['passed']&&$build['attempts'][1]['evidence']['passed']);
+ $assert($repo->require('quality.positive')['payload']['then']===false&&$releases->binding($app['id'],'testing')['release_id']===$base['id']);
+ $last=$build['attempts'][1];$builder->publish($build['id'],['candidate_digest'=>$last['candidate_digest'],'evidence_digest'=>$last['evidence_digest'],'plan_digest'=>$build['plan_digest'],'expected_generation'=>1],$human);
+ $assert($repo->require('quality.watch')['payload']===$test['payload']);
+ $reject(fn()=>$service->propose($staleObservation['id'],$staleObservation['evidence_digest'],$human));
+ $after=$service->scan('quality.watch',$human);$assert($after['id']!==$observation['id']&&$after['status']==='HEALTHY');
+ $dismiss=$service->dismiss($staleObservation['id'],$staleObservation['evidence_digest'],$human);$assert($dismiss['status']==='DISMISSED');$reject(fn()=>$service->propose($dismiss['id'],$dismiss['evidence_digest'],$human));
+ echo "[OK] Observación → pruebas fallidas → corrección → candidato aislado → publicación exacta → comprobación sana\n";
+ $server=new HttpTestServer((bool)getenv('RUNDEF_BROWSER_MODULE'));$assert($server->request('anonymous','GET','/api/improvements')[0]===401);
+ [$status,$login]=$server->request('admin','POST','/api/auth/login',['username'=>'admin','password'=>getenv('RUNDEF_ADMIN_PASSWORD')]);$assert($status===200);$csrf=$login['data']['csrf'];$server->request('admin','POST','/api/applications/active',['id'=>$app['id']],$csrf);
+ $assert($server->request('admin','POST','/api/improvements/scan',['test'=>'quality.watch'])[0]===419);
+ [$status,$response]=$server->request('admin','GET','/api/improvements');$assert($status===200&&count($response['data']['observations'])===4);
+ $assert($server->request('admin','POST','/api/improvements/scan',['test'=>'quality.watch'],$csrf)[0]===200);
+ $server->request('admin','POST','/api/applications/active',['id'=>$other['id']],$csrf);$assert($server->request('admin','GET','/api/improvements/'.$observation['id'])[0]===409);
+ echo "[OK] Rutas protegidas por sesión, CSRF y ámbito; historial y evidencia conservados\n";
+ if(getenv('RUNDEF_BROWSER_MODULE')){
+  $directory=dirname(__DIR__).'/browser-evidence';mkdir($directory,0700);
+  $process=proc_open(['node',__DIR__.'/support/browser_improvement_acceptance.mjs'],[0=>['pipe','r'],1=>['file',$directory.'/browser.log','a'],2=>['file',$directory.'/browser.log','a']],$pipes,dirname(__DIR__),array_merge(getenv(),['RUNDEF_IMPROVEMENT_URL'=>$server->url(),'RUNDEF_IMPROVEMENT_APP'=>$app['id'],'RUNDEF_IMPROVEMENT_EVIDENCE'=>$directory]));
+  if(!is_resource($process))throw new RuntimeException('No pudo iniciar Chromium.');fclose($pipes[0]);$exit=proc_close($process);$result=json_decode(file_get_contents($directory.'/result.json'),true);
+  $assert($exit===0&&$result['passed'],'Falló aceptación del monitor en navegador.');
+  echo "[OK] Monitor, comprobación, evidencia y propuesta verificados en Chromium\n";
+ }
+
+}finally{if($server)$server->close();$fixture->close();$apps->delete($app['id']);$apps->delete($other['id']);if($userId)$db->execute('DELETE FROM users WHERE id=:id',['id'=>$userId]);}
+$assert((int)$db->fetchOne('SELECT COUNT(*) AS n FROM application_improvements WHERE application_id=:id',['id'=>$app['id']])['n']===0);
+echo "Resultado: improvement OK\n";

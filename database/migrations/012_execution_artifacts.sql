@@ -1,0 +1,22 @@
+CREATE TABLE IF NOT EXISTS execution_artifacts (
+  id CHAR(36) PRIMARY KEY,
+  application_id CHAR(36) NOT NULL,
+  environment VARCHAR(40) NOT NULL,
+  instance_id CHAR(36) NOT NULL,
+  effect_id CHAR(36) NOT NULL,
+  block_index INT NOT NULL,
+  tool_reference VARCHAR(255) NOT NULL,
+  binding_digest CHAR(64) NOT NULL,
+  catalog_digest CHAR(64) NOT NULL,
+  source_type VARCHAR(30) NOT NULL,
+  mime_type VARCHAR(100) NOT NULL,
+  byte_size INT UNSIGNED NOT NULL,
+  sha256 CHAR(64) NOT NULL,
+  ciphertext MEDIUMTEXT NOT NULL,
+  created_at DATETIME NOT NULL,
+  UNIQUE KEY uq_artifact_effect_block(effect_id,block_index),
+  KEY idx_artifact_application(application_id,environment,instance_id),
+  CONSTRAINT fk_artifact_app FOREIGN KEY(application_id) REFERENCES applications(id) ON DELETE CASCADE,
+  CONSTRAINT fk_artifact_instance FOREIGN KEY(instance_id) REFERENCES process_instances(id) ON DELETE CASCADE,
+  CONSTRAINT fk_artifact_effect FOREIGN KEY(effect_id) REFERENCES process_run_effects(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
